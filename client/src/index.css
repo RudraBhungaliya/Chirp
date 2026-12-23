@@ -113,15 +113,105 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Chirp palette: every component uses these names, so themes live only here */
+@theme inline {
+  --color-app: var(--c-app);
+  --color-panel: var(--c-panel);
+  --color-bar: var(--c-bar);
+  --color-raised: var(--c-raised);
+  --color-field: var(--c-field);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-dim: var(--c-dim);
+  --color-brand: var(--c-brand);
+  --color-on-brand: var(--c-on-brand);
+  --color-mine: var(--c-mine);
+  --color-theirs: var(--c-theirs);
+  --color-read: var(--c-read);
+  --color-danger: var(--c-danger);
+}
+
+:root {
+  --c-app: #efeae2;
+  --c-panel: #ffffff;
+  --c-bar: #f0f2f5;
+  --c-raised: #ffffff;
+  --c-field: #e6e9ec;
+  --c-line: #dfe3e6;
+  --c-ink: #111b21;
+  --c-dim: #5b6b75;
+  --c-brand: #00805f;
+  --c-on-brand: #ffffff;
+  --c-mine: #d9fdd3;
+  --c-theirs: #ffffff;
+  --c-read: #0b87c4;
+  --c-danger: #c5283d;
+  --c-wallpaper: 0.08;
+  color-scheme: light;
+}
+
+.dark {
+  --c-app: #0b141a;
+  --c-panel: #111b21;
+  --c-bar: #202c33;
+  --c-raised: #233138;
+  --c-field: #2a3942;
+  --c-line: #222d34;
+  --c-ink: #e9edef;
+  --c-dim: #8696a0;
+  --c-brand: #00a884;
+  --c-on-brand: #0b141a;
+  --c-mine: #005c4b;
+  --c-theirs: #202c33;
+  --c-read: #53bdeb;
+  --c-danger: #f77f8e;
+  --c-wallpaper: 0.6;
+  color-scheme: dark;
+}
+
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-line outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-app text-ink;
+    overscroll-behavior: none;
+  }
+  button:not(:disabled),
+  [role="menuitem"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-brand);
+    outline-offset: 1px;
   }
 }
 
-.no-transition * {
-  transition: none !important;
+@utility scroll-slim {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--c-dim) 45%, transparent) transparent;
+}
+
+.flash {
+  animation: flash 1.6s ease-out;
+}
+@keyframes flash {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--c-brand) 30%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
