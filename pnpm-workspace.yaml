@@ -2,6 +2,6 @@ packages:
   - 'client'
   - 'server'
 allowBuilds:
-  bcrypt: true
+  bcrypt: set this to true or false
   esbuild: true
   mongodb-memory-server: true

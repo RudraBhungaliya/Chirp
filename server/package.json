@@ -1,9 +1,9 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"No tests\"",
+    "test": "node --test test/*.test.js",
     "dev": "nodemon server.js",
     "start": "node server.js"
   },
@@ -13,8 +13,6 @@
   "type": "module",
   "description": "",
   "dependencies": {
-    "bcrypt": "^6.0.0",
-    "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
@@ -29,11 +27,10 @@
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.3.0",
-    "nodemon": "^3.1.11"
+    "nodemon": "^3.1.11",
+    "socket.io-client": "^4.8.3"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "bcrypt"
-    ]
+  "engines": {
+    "node": ">=22"
   }
 }
