@@ -116,6 +116,7 @@ function Shell({ onSignOut }) {
 
       {chirpy && (
         <Chirpy
+          className={chat ? "hidden md:block" : ""}
           name={me.displayName?.split(" ")[0]}
           onHide={() => {
             setPrefs({ chirpy: false });

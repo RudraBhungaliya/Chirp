@@ -5,7 +5,7 @@ import { playChirp } from "./chirpSound";
 import { askChirpy, HELP_TOPICS } from "./helpTopics";
 import { getPrefs } from "@/state/preferences";
 
-const SIZE = 72;
+const SIZE = 64;
 const MARGIN = 12;
 const DRAG_THRESHOLD = 5;
 const SLEEP_AFTER_MS = 60_000;
@@ -19,11 +19,18 @@ const load = () => {
   }
 };
 
-// Offsets are from the bottom right corner, so Chirpy stays put when resizing
-const clamp = ({ right, bottom }) => ({
-  right: Math.max(MARGIN, Math.min(right, window.innerWidth - SIZE - MARGIN)),
+const clamp = ({ left, bottom }) => ({
+  left: Math.max(MARGIN, Math.min(left, window.innerWidth - SIZE - MARGIN)),
   bottom: Math.max(MARGIN, Math.min(bottom, window.innerHeight - SIZE - MARGIN)),
 });
+
+// Perches at the bottom of the chat list, where it never covers a message.
+// The edges match the navigation and list widths in App.jsx.
+const perch = () => {
+  const width = window.innerWidth;
+  if (width < 768) return { left: width - SIZE - 16, bottom: 76 };
+  return { left: (width < 1024 ? 404 : 444) - SIZE - 16, bottom: 16 };
+};
 
 const greeting = (name) => ({
   from: "chirpy",
@@ -31,11 +38,12 @@ const greeting = (name) => ({
   suggest: true,
 });
 
-export default function Chirpy({ name, onHide }) {
+export default function Chirpy({ name, onHide, className }) {
   const [saved] = useState(load);
   const [position, setPosition] = useState(() =>
-    clamp({ right: saved.right ?? 20, bottom: saved.bottom ?? 84 })
+    clamp(saved.left === undefined ? perch() : saved)
   );
+  const [moved, setMoved] = useState(saved.left !== undefined);
   const [muted, setMuted] = useState(Boolean(saved.muted));
   const [open, setOpen] = useState(false);
   const [asleep, setAsleep] = useState(false);
@@ -49,11 +57,11 @@ export default function Chirpy({ name, onHide }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...position, muted }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...(moved && position), muted }));
     } catch {
       // Private browsing: Chirpy just forgets where it was
     }
-  }, [position, muted]);
+  }, [position, moved, muted]);
 
   useEffect(() => {
     const onResize = () => setPosition(clamp);
@@ -108,7 +116,8 @@ export default function Chirpy({ name, onHide }) {
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     d.moved = true;
-    setPosition(clamp({ right: d.from.right - dx, bottom: d.from.bottom - dy }));
+    setMoved(true);
+    setPosition(clamp({ left: d.from.left + dx, bottom: d.from.bottom - dy }));
   };
   const onClick = () => {
     const wasDrag = drag.current?.moved;
@@ -117,13 +126,13 @@ export default function Chirpy({ name, onHide }) {
   };
 
   const panel = {
-    right: Math.max(MARGIN, Math.min(position.right, window.innerWidth - 320 - MARGIN)),
+    left: Math.max(MARGIN, Math.min(position.left, window.innerWidth - 320 - MARGIN)),
     bottom: Math.max(MARGIN, Math.min(position.bottom + SIZE + 10, window.innerHeight - 420 - MARGIN)),
   };
   const iconButton = "p-1.5 rounded-full text-dim hover:bg-field cursor-pointer";
 
   return (
-    <>
+    <div className={className}>
       {open && (
         <section
           role="dialog"
@@ -209,6 +218,6 @@ export default function Chirpy({ name, onHide }) {
       >
         <ChirpyBird chirping={chirping} asleep={asleep} size={SIZE} />
       </button>
-    </>
+    </div>
   );
 }

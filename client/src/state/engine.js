@@ -429,7 +429,7 @@ export const loadConfig = async () => {
   try {
     setState({ config: await api("GET", "/config") });
   } catch {
-    // Defaults are good enough until the server is reachable
+    setTimeout(loadConfig, 5000); // server unreachable; the defaults apply meanwhile
   }
 };
 

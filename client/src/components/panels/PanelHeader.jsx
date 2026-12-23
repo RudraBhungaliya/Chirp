@@ -26,7 +26,7 @@ export function Row({ avatar, title, subtitle, end, onClick, ...props }) {
 
 export function Switch({ label, hint, checked, onChange, disabled }) {
   return (
-    <label className="flex items-center gap-4 px-5 py-3 cursor-pointer hover:bg-bar">
+    <label className="relative flex items-center gap-4 px-5 py-3 cursor-pointer hover:bg-bar">
       <span className="flex-1">
         <span className="block text-sm">{label}</span>
         {hint && <span className="block text-xs text-dim mt-0.5">{hint}</span>}
