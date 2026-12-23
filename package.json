@@ -9,7 +9,7 @@
     "dev:client": "pnpm --filter client dev",
     "build": "pnpm --filter client build",
     "start": "pnpm --filter server start",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "pnpm --filter server test"
   },
   "keywords": [],
   "author": "",
@@ -23,6 +23,6 @@
   },
   "type": "module",
   "devDependencies": {
-    "concurrently": "^10.0.6"
+    "concurrently": "^10.1.0"
   }
 }

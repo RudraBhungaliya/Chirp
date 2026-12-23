@@ -1,63 +1,72 @@
 import mongoose from "mongoose";
 
-let isConnected = false;
+const options = {
+  maxPoolSize: 20,
+  minPoolSize: 2,
+  socketTimeoutMS: 45000,
+  serverSelectionTimeoutMS: 5000,
+  heartbeatFrequencyMS: 10000,
+  autoIndex: false, // built explicitly below, after obsolete ones are gone
+};
 
-export const connectDB = async () => {
-  const mongoUri = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/chirp";
+const RETRY_MS = 5000;
+let ready = false;
+let closing = false;
 
-  // Connection options optimized for high-concurrency, low-latency persistent workloads
-  const options = {
-    maxPoolSize: 20, // maintain up to 20 socket connections for high concurrency
-    minPoolSize: 5,  // keep at least 5 connections warm to eliminate cold handshake latency
-    socketTimeoutMS: 45000,
-    serverSelectionTimeoutMS: 5000,
-    heartbeatFrequencyMS: 10000,
-  };
+// Indexes from earlier versions whose behaviour was harmful:
+// - chatId_1_clientId_1 rejected a second message without a clientId in the same chat
+// - file.expiresAt_1 deleted every message containing a video after 24 hours
+const OBSOLETE_MESSAGE_INDEXES = ["chatId_1_clientId_1", "file.expiresAt_1"];
+const NAMESPACE_NOT_FOUND = 26;
+const INDEX_NOT_FOUND = 27;
 
-  try {
-    const conn = await mongoose.connect(mongoUri, options);
-    isConnected = true;
-    console.log(`[MongoDB] Connected successfully to host: ${conn.connection.host} (${conn.connection.name})`);
-  } catch (err) {
-    isConnected = false;
-    console.warn(`\n⚠️  [MongoDB Notice] Could not connect to MongoDB at: ${mongoUri}`);
-    console.warn(`   Reason: ${err.message}`);
-    console.warn(
-      `   👉 Set your MONGO_URI in server/.env (e.g. from MongoDB Atlas or local MongoDB).\n`
-    );
-    if (process.env.NODE_ENV === "production") {
-      process.exit(1);
+const prepareIndexes = async () => {
+  for (const name of OBSOLETE_MESSAGE_INDEXES) {
+    try {
+      await mongoose.connection.collection("messages").dropIndex(name);
+      console.log(`[MongoDB] Dropped obsolete index ${name}`);
+    } catch (err) {
+      if (![NAMESPACE_NOT_FOUND, INDEX_NOT_FOUND].includes(err.code)) {
+        console.warn(`[MongoDB] Could not drop index ${name}: ${err.message}`);
+      }
+    }
+  }
+  for (const model of Object.values(mongoose.models)) {
+    try {
+      await model.createIndexes();
+    } catch (err) {
+      console.warn(`[MongoDB] Index build failed for ${model.modelName}: ${err.message}`);
     }
   }
 };
 
-mongoose.connection.on("connected", () => {
-  isConnected = true;
-  console.log("[MongoDB] Connection pool established.");
-});
-
-mongoose.connection.on("disconnected", () => {
-  isConnected = false;
-  console.warn("[MongoDB] Connection lost. Attempting automatic reconnection...");
-});
-
-mongoose.connection.on("reconnected", () => {
-  isConnected = true;
-  console.log("[MongoDB] Connection re-established.");
-});
-
-mongoose.connection.on("error", (err) => {
-  isConnected = false;
-  console.error("[MongoDB] Connection error:", err.message);
-});
-
-export const isDbConnected = () => isConnected && mongoose.connection.readyState === 1;
-
-export const disconnectDB = async () => {
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.disconnect();
-    console.log("[MongoDB] Disconnected gracefully.");
+// Resolves once connected; keeps retrying so a slow or late database never
+// leaves the server permanently stuck. Never logs the URI: it holds a password.
+export const connectDB = async () => {
+  const uri = process.env.MONGO_URI || "mongodb://127.0.0.1:27017/chirp";
+  while (!closing) {
+    try {
+      const { connection } = await mongoose.connect(uri, options);
+      await prepareIndexes();
+      ready = true;
+      console.log(`[MongoDB] Connected to ${connection.host} (${connection.name})`);
+      return;
+    } catch (err) {
+      console.warn(`[MongoDB] Connection failed: ${err.message}. Retrying in ${RETRY_MS / 1000}s`);
+      await mongoose.disconnect().catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    }
   }
 };
 
-export default connectDB;
+mongoose.connection.on("disconnected", () => {
+  if (ready && !closing) console.warn("[MongoDB] Connection lost, reconnecting...");
+});
+mongoose.connection.on("error", (err) => console.error("[MongoDB]", err.message));
+
+export const isDbConnected = () => ready && mongoose.connection.readyState === 1;
+
+export const disconnectDB = async () => {
+  closing = true;
+  await mongoose.disconnect();
+};

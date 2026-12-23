@@ -1,0 +1,31 @@
+.chirpy { overflow: visible; }
+.chirpy g, .chirpy path { transform-box: fill-box; }
+.chirpy-body { transform-origin: 50% 100%; animation: chirpy-breathe 3s ease-in-out infinite; }
+.chirpy-eyes { transform-origin: center; animation: chirpy-blink 4.5s infinite; }
+.chirpy-closed { opacity: 0; }
+.chirpy-wing { transform-origin: 30% 10%; }
+.chirpy-beak-low { transform-origin: 50% 0; transform: scaleY(0.4); }
+.chirpy-notes { opacity: 0; }
+
+button:hover > .chirpy:not(.is-asleep) .chirpy-wing,
+.is-chirping .chirpy-wing { animation: chirpy-flap 0.18s ease-in-out infinite alternate; }
+.is-chirping .chirpy-body { animation: chirpy-hop 0.3s ease-out 2; }
+.is-chirping .chirpy-beak-low { animation: chirpy-beak 0.13s ease-in-out infinite alternate; }
+.is-chirping .chirpy-notes { animation: chirpy-note 0.8s ease-out; }
+.is-asleep .chirpy-eyes { opacity: 0; animation: none; }
+.is-asleep .chirpy-closed { opacity: 1; }
+
+@keyframes chirpy-breathe { 50% { transform: scale(1.02, 0.97); } }
+@keyframes chirpy-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+@keyframes chirpy-flap { to { transform: rotate(28deg); } }
+@keyframes chirpy-hop { 40% { transform: translateY(-9px) scale(0.97, 1.04); } }
+@keyframes chirpy-beak { to { transform: scaleY(1.2); } }
+@keyframes chirpy-note {
+  0% { opacity: 0; transform: translate(-6px, 8px); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate(8px, -14px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chirpy, .chirpy * { animation: none !important; }
+}

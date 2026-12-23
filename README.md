@@ -1,113 +1,52 @@
 # Chirp 🐥
 
-A real-time messaging web application featuring structured message syncing, media sharing, and presence tracking. Built with a full-stack architecture powered by **React 19**, **Tailwind CSS v4**, **Node.js/Express**, **Socket.io**, and **MongoDB**.
+A real-time messenger built with **React 19**, **Tailwind CSS v4**, **Node.js/Express**, **Socket.IO** and **MongoDB**, with Chirpy the helper bird on board.
 
----
+## Features
 
-## 🏗️ System Architecture
+- **Messaging**: replies, reactions, edits, forwarding, stars, delete for me or everyone, disappearing messages, formatting (`*bold*`, `_italic_`, `~strike~`, `` `code` ``), drafts and search.
+- **Media**: photos, videos, audio and documents with captions, drag and drop, paste, camera capture, and voice messages with waveforms.
+- **Receipts and presence**: sent, delivered and read ticks, per-person message info, typing and recording indicators, last seen.
+- **Groups**: admins, member management, permissions, photo and description.
+- **Status**: text, photo and video updates that vanish after 24 hours, with viewers and replies.
+- **Calls**: one-to-one voice and video over WebRTC.
+- **Your chats**: pin, archive, mute, mark unread, clear, block, privacy settings, light and dark themes, desktop notifications.
+- **Chirpy**: a draggable bird that chirps and answers questions about using the app.
 
-Chirp is built on a decoupled, state-synchronized client-server model:
+## How messages stay in sync
+
+1. **Sending** goes through an outbox saved in IndexedDB. Each message has a client-generated ID, so a retry after a dropped connection can never create a duplicate, and each chat's queue is sent in order.
+2. **The server** has one path for creating messages (`services/messages.js`). It stores the message, then pushes it to every device of every member.
+3. **Receipts** are tracked per recipient. The ticks reflect the slowest one.
+4. **After reconnecting**, the client asks `/api/message/sync` for everything that changed since it was last in sync.
 
 ```mermaid
 graph TD
-    Client[React Client] <-->|Socket.io WebSockets| SocketServer[Socket.io Gateway]
-    Client -->|HTTP REST| HTTPServer[Express HTTP Server]
-    HTTPServer -->|Mongoose ORM| MongoDB[(MongoDB Persistence)]
-    SocketServer -->|Mongoose ORM| MongoDB
+    UI[React UI] --> Store[Local store + IndexedDB outbox]
+    Store -->|REST: send, history, sync, uploads| API[Express]
+    API --> DB[(MongoDB + GridFS)]
+    API -->|events| Socket[Socket.IO]
+    Socket -->|messages, receipts, presence, call signalling| Store
+    Store <-->|WebRTC audio and video| Peer[Other browser]
 ```
 
----
+## Project layout
 
-## 🧩 Application Components
+| Path | Contents |
+| :--- | :--- |
+| `server/services` | Messages, chats, media storage, expiry |
+| `server/realtime` | Socket gateway, presence, call signalling |
+| `server/controllers`, `server/routes` | REST API |
+| `client/src/state` | Store, sync engine, calls, notifications |
+| `client/src/components` | Screens, chat view, Chirpy |
 
-### Frontend Components (React Client)
+## Good to know
 
-- **Application Shell**:
-  Manages the core page layout, authentication states, global Socket.io hooks, state routing, and active overlay modal states.
-
-- **Conversation Directory**:
-  Represents the left sidebar panel. It handles:
-  - Displaying all active user contacts and recent chats.
-  - Active search querying to filter user directories.
-  - User presence status computations (online indicators and relative idle time indicators).
-  - Draggable split-pane window resizing for user convenience.
-  - Triggers for user profiles editing and session sign-outs.
-
-- **Messaging Workspace**:
-  Represents the main chat interface on the right. It manages:
-  - Displaying individual conversation headers and message streams.
-  - Distinguishing incoming messages from outgoing messages.
-  - Displaying optimistic placeholders for outgoing messages.
-  - Message input interfaces and multimedia file selection.
-
-- **Profile Customizer**:
-  An overlay screen enabling users to set up their username, display name, status bio, and upload custom avatars (converting images into lightweight Base64 data strings).
-
-- **Google Authenticator Button**:
-  Wraps Google Identity Services to handle OAuth2 authentication and transmit validation tokens to the backend.
-
----
-
-### Backend Components (Express/Node Server)
-
-- **Stateless HTTP Handlers (REST Controllers)**:
-  - **Auth Controller**: Validates Google OAuth2 authentication credentials, registers new accounts, and signs local JWT tokens.
-  - **User Controller**: Handles retrieval of profile details, onboarding setup, custom profile modifications, and directory database searches.
-  - **Chat Controller**: Configures individual chat channels between participants, including self-conversations.
-  - **Message Controller**: Coordinates text message creation, historical logs recovery, soft-deletion overrides, and media attachment streams.
-
-- **Stateful Event Handlers (Socket.io Gateway)**:
-  - Intercepts connection events and verifies JWT authentication handshake credentials.
-  - Updates and broadcasts user presence flags (online/offline) in real-time.
-  - Directs websocket channels by letting clients subscribe to or leave specific chat room streams.
-  - Listens to incoming websocket triggers, persists payloads, and broadcasts messages to active room subscribers.
-
----
-
-## 🔌 Protocols & Event Routing (Which Protocol Does What)
-
-Chirp uses a dual-protocol networking pipeline (HTTP and WebSockets) to balance data integrity with low latency.
-
-```
-       [ React Client ]
-        /            \
-       /              \
-  (HTTP / REST)   (WebSockets)
-     /                  \
-   Stateful Actions,    Low-Latency Updates,
-   Data Operations      Presence, Messaging
-     /                  \
-[ Express Server ]   [ Socket.io Gateway ]
-```
-
-### 1. HTTP / REST Protocol
-Used for **stateless transactions**, configurations, credentials verification, and large media streams:
-
-| Action Category | HTTP Method & Path | Description |
-| :--- | :--- | :--- |
-| **Authentication** | `POST /api/auth/google` | Transmits Google OAuth tokens to the server for JWT creation. |
-| **User Directory** | `GET /api/users/me` <br> `GET /api/users` <br> `GET /api/users/search` | Fetches active user session, user list, and fuzzy search queries. |
-| **Profile Configuration**| `POST /api/users/complete-profile` <br> `PUT /api/users/profile` | Handles profile initialization and updates. |
-| **Chat Management** | `GET /api/chats` <br> `POST /api/chats` | Retrieves existing chats or initiates new conversation channels. |
-| **Message Retrieval** | `GET /api/message/:chatId` | Retrieves chronological historical message logs for a chat room. |
-| **Message Submission** | `POST /api/message/:chatId` | Submits standard text message payloads. |
-| **Message Deletion** | `DELETE /api/message/:chatId/:messageId` | Triggers soft-deletion updates. |
-| **Media Attachments** | `POST /api/message/:chatId/file` <br> `GET /api/message/file/:id` | Uploads files to database storage streams and serves them to client views. |
-
-### 2. WebSockets (Socket.io) Protocol
-Used for **stateful, bi-directional, real-time events** where latency is critical:
-
-| Event Name | Direction | Protocol Role |
-| :--- | :--- | :--- |
-| `connection` | Client $\rightarrow$ Server | Initiates session, verifies JWT authentication handshake, and sets status to online. |
-| `join_chat` | Client $\rightarrow$ Server | Subscribes the client's socket session to a specific chat room channel. |
-| `leave_chat` | Client $\rightarrow$ Server | Unsubscribes the client's socket session from a chat room channel. |
-| `send_message` | Client $\rightarrow$ Server | Sends real-time messages directly over the socket stream for database persistence. |
-| `new_message` | Server $\rightarrow$ Client | Broadcasts newly received text or media messages to all active channel subscribers. |
-| `presence_update` | Server $\rightarrow$ Client | Broadcasts real-time availability states (online status and last-active times) to all users. |
-| `disconnect` | Client $\rightarrow$ Server | Terminates session, marks user offline, and updates last-seen timestamps. |
-
----
+- Traffic is protected by HTTPS when you deploy behind it. Messages are **not** end-to-end encrypted: the server can read them.
+- Media links are signed, so a file can only be opened by someone who was given its link.
+- Presence and call state live in memory, so run a single server process.
+- Calls and voice messages need HTTPS, except on `localhost`.
+- Everyone who signs up appears in the New chat list.
 
 ## 🔑 Environment Variables Specification
 
@@ -117,29 +56,20 @@ Used for **stateful, bi-directional, real-time events** where latency is critica
 | `PORT` | No | `5001` | Port the Express/Socket.IO backend listens on. Defaults to `5001` to prevent macOS AirPlay conflicts. |
 | `NODE_ENV` | No | `development` | Environment mode (`development` or `production`). |
 | `MONGO_URI` | **Yes** | `mongodb://127.0.0.1:27017/chirp` | MongoDB connection URI (e.g. MongoDB Atlas cluster string or local Docker container). |
-| `JWT_SECRET` | **Yes** (Prod) | `chirp_dev_jwt_secret_key...` | High-entropy secret key for signing JSON Web Tokens. |
+| `JWT_SECRET` | **Yes** (Prod) | dev-only fallback | High-entropy secret key for signing JSON Web Tokens. |
 | `JWT_EXPIRES_IN` | No | `7d` | Token expiration period (`7d`, `24h`, `30d`). |
-| `GOOGLE_CLIENT_ID` | No | `""` | Google OAuth 2.0 Web Client ID from Google Cloud Console. Leave blank for instant local Dev accounts. |
+| `GOOGLE_CLIENT_ID` | No | `""` | Google OAuth 2.0 Web Client ID from Google Cloud Console. |
 | `ALLOWED_ORIGINS` | No | `http://localhost:5173,...` | Comma-delimited list of trusted client origins for CORS and Socket.IO. |
-| `MAX_FILE_SIZE_MB` | No | `50` | Maximum allowed attachment file size in megabytes. |
+| `MAX_FILE_SIZE_MB` | No | `2048` | Maximum attachment size in megabytes. Files live in MongoDB, so mind your storage plan. |
+| `ENABLE_DEV_LOGIN` | No | `false` | `true` adds password-less test accounts to the sign-in screen. Ignored in production. |
+| `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | No | `""` | TURN relay for calls between networks that block direct connections. |
 
 ### Client Environment Variables (`client/.env`)
 | Variable | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
 | `VITE_API_URL` | No | `http://localhost:5001` | Full backend REST API URL. Proxied by Vite in dev mode. |
 | `VITE_SOCKET_URL` | No | `http://localhost:5001` | WebSocket gateway URL for Socket.IO real-time events. |
-| `VITE_GOOGLE_CLIENT_ID` | No | `""` | Google OAuth Web Client ID (matches server). If omitted, quick dev accounts are activated. |
-
----
-
-## 🛠️ Operational & Low-Latency Design
-
-- **Persistent Connection Pooling**: Mongoose manages a persistent pool (`minPoolSize: 5`, `maxPoolSize: 20`) to eliminate cold TCP handshakes on queries.
-- **Sub-10ms Cursor Pagination**: Messages are fetched using reverse-chronological compound indexes (`{ chatId: 1, createdAt: -1 }`), eliminating memory spikes on large threads.
-- **HTTP 206 Partial Content (Range Streaming)**: Media files stored in GridFS are served with `Accept-Ranges: bytes` and `Cache-Control: public, max-age=31536000, immutable`, enabling instantaneous playback and scrub-seeking on desktop and mobile browsers.
-- **Multi-Device Presence Tracking**: Sockets maintain a user-to-socket set map (`userSockets.get(userId).size`), ensuring that users with multiple browser tabs or devices are never prematurely marked offline.
-- **Real-Time Typing & Read Receipts**: High-efficiency Socket.IO events (`user_typing`, `typing_stop`, `messages_read`) provide instantaneous UI feedback without database write overhead on every keystroke.
-- **Lightweight Artisanal UI**: Crisp, light-mode palette (slate & pure white, subtle borders, high-clarity typography) without dark-mode AI cliches or bulky dependencies.
+| `VITE_GOOGLE_CLIENT_ID` | No | `""` | Google OAuth Web Client ID (matches server). |
 
 ---
 
@@ -205,3 +135,10 @@ Start the frontend application:
 pnpm dev
 ```
 Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+## Tests
+
+```bash
+pnpm test
+```
+Runs the API and socket tests against a temporary in-memory MongoDB. They never touch the database in `server/.env`.

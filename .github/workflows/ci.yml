@@ -1,43 +1,46 @@
-name : Chirp CI
+name: Chirp CI
 
-on : 
-    push : 
-        branches : [main]
-    pull_request : 
-        branches : [main]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
 
-jobs :
-    build : 
-        runs-on : ubuntu-latest
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-        steps : 
-            - name : Checkout repository
-              uses : actions/checkout@v4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-            - name : Setup Node.js
-              uses : actions/setup-node@v4
-              with : 
-                node-version : 18
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
-            # Backend
-            - name : Install backend dependencies
-              working-directory : ./server
-              run : npm install
-            
-            # Frontend
-            - name : Install frontend dependencies
-              working-directory : ./client
-              run : npm install
+      # Backend
+      - name: Install backend dependencies
+        working-directory: ./server
+        run: npm install
 
-            - name : Frontend build check
-              working-directory : ./client
-              run : npm run build
-              env : 
-                VITE_API_URL: http://localhost:5000
-                VITE_SOCKET_URL: http://localhost:5000
-                VITE_GOOGLE_CLIENT_ID: dummy
+      - name: Backend tests
+        working-directory: ./server
+        run: npm test
 
+      # Frontend
+      - name: Install frontend dependencies
+        working-directory: ./client
+        run: npm install
 
+      - name: Lint frontend
+        working-directory: ./client
+        run: npm run lint
 
-
-
+      - name: Frontend build check
+        working-directory: ./client
+        run: npm run build
+        env:
+          VITE_API_URL: http://localhost:5001
+          VITE_SOCKET_URL: http://localhost:5001
+          VITE_GOOGLE_CLIENT_ID: dummy
