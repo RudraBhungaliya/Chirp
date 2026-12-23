@@ -91,6 +91,7 @@ export default function ChatList({
   onRequireAuth,
   onEditProfile,
   onLogout,
+  onShowChirpy,
 }) {
   const [search, setSearch] = useState("");
   const [width, setWidth] = useState(360);
@@ -374,6 +375,14 @@ export default function ChatList({
                   <Edit3 className="w-4 h-4 text-[#AEBAC1]" />
                   ✎ Edit Profile
                 </DropdownMenuItem>
+                {onShowChirpy && (
+                  <DropdownMenuItem
+                    onClick={onShowChirpy}
+                    className="cursor-pointer hover:bg-[#182229] px-3 py-2 text-sm text-[#E9EDEF]"
+                  >
+                    Show Chirpy
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onClick={onLogout}
                   className="cursor-pointer hover:bg-[#182229] px-3 py-2 text-sm text-red-400 flex items-center gap-2"

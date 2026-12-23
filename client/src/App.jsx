@@ -7,6 +7,7 @@ import GoogleLoginButton from "./components/auth/GoogleLoginButton";
 import ProfileSetup from "./components/auth/ProfileSetup";
 import ChatList from "./components/chat/ChatList";
 import ChatWindow from "./components/chat/ChatWindow";
+import Chirpy from "./components/mascot/Chirpy";
 
 export default function App() {
   const API_URL = import.meta.env.VITE_API_URL || "";
@@ -32,6 +33,7 @@ export default function App() {
   });
   const [showAuth, setShowAuth] = useState(false);
   const [showProfileEdit, setShowProfileEdit] = useState(false);
+  const [showChirpy, setShowChirpy] = useState(true);
 
   // Fetch users as soon as token is available
   useEffect(() => {
@@ -303,6 +305,7 @@ export default function App() {
         onRequireAuth={() => setShowAuth(true)}
         onEditProfile={() => setShowProfileEdit(true)}
         onLogout={handleLogout}
+        onShowChirpy={showChirpy ? null : () => setShowChirpy(true)}
       />
 
       {/* MESSAGING WORKSPACE */}
@@ -312,6 +315,13 @@ export default function App() {
         users={users}
         onRequireAuth={() => setShowAuth(true)}
       />
+
+      {showChirpy && (
+        <Chirpy
+          name={user?.displayName?.split(" ")[0]}
+          onHide={() => setShowChirpy(false)}
+        />
+      )}
 
       {/* AUTH POPUP MODAL */}
       {!user && showAuth && (
