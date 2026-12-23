@@ -6,7 +6,6 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
       unique: true,
-      index: true,
     },
 
     email: {
@@ -15,7 +14,6 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
 
     userName: {
@@ -59,6 +57,13 @@ const userSchema = new mongoose.Schema(
     lastSeen: {
       type: Date,
       default: Date.now,
+    },
+
+    blocked: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+
+    privacy: {
+      lastSeen: { type: String, enum: ["everyone", "nobody"], default: "everyone" },
+      readReceipts: { type: Boolean, default: true },
     },
   },
   {
