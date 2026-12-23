@@ -1,364 +1,170 @@
-import { useState, useEffect } from "react";
-
-// components
-import { useAuth } from "./context/authContext";
-import { useSocket } from "./context/socketContext";
-import GoogleLoginButton from "./components/auth/GoogleLoginButton";
-import ProfileSetup from "./components/auth/ProfileSetup";
-import ChatList from "./components/chat/ChatList";
+import { useCallback, useEffect, useState } from "react";
+import { CircleDashed, MessageCircle, Settings, Star, WifiOff } from "lucide-react";
+import SignIn from "./components/auth/SignIn";
+import CallOverlay from "./components/call/CallOverlay";
 import ChatWindow from "./components/chat/ChatWindow";
+import Avatar from "./components/common/Avatar";
+import { ConfirmHost } from "./components/common/confirm";
+import Toasts from "./components/common/Toasts";
 import Chirpy from "./components/mascot/Chirpy";
+import ChirpyBird from "./components/mascot/ChirpyBird";
+import ChatsPanel from "./components/panels/ChatsPanel";
+import InfoPanel from "./components/panels/InfoPanel";
+import NewChatPanel from "./components/panels/NewChatPanel";
+import SearchPanel from "./components/panels/SearchPanel";
+import SettingsPanel from "./components/panels/SettingsPanel";
+import StarredPanel from "./components/panels/StarredPanel";
+import StatusPanel from "./components/status/StatusPanel";
+import { cn } from "./lib/utils";
+import { forgetDevice, loadConfig, startEngine, stopEngine } from "./state/engine";
+import { setPrefs, usePrefs } from "./state/preferences";
+import { isMuted, toast, useChat, useMe, useStore } from "./state/store";
 
-export default function App() {
-  const API_URL = import.meta.env.VITE_API_URL || "";
-  const { user, token, loading, logout } = useAuth();
-  const { socket, disconnect } = useSocket();
+const readSession = () => {
+  try {
+    const token = localStorage.getItem("token");
+    const user = JSON.parse(localStorage.getItem("user"));
+    return token && user?._id ? { token, user } : null;
+  } catch {
+    return null;
+  }
+};
 
-  const [selectedChat, setSelectedChat] = useState(null);
-  const [chats, setChats] = useState(() => {
-    try {
-      const cached = localStorage.getItem("chirp_cached_chats");
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [users, setUsers] = useState(() => {
-    try {
-      const cached = localStorage.getItem("chirp_cached_users");
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [showAuth, setShowAuth] = useState(false);
-  const [showProfileEdit, setShowProfileEdit] = useState(false);
-  const [showChirpy, setShowChirpy] = useState(true);
+const NAV = [
+  ["chats", "Chats", MessageCircle],
+  ["status", "Status", CircleDashed],
+  ["starred", "Starred", Star],
+  ["settings", "Settings", Settings],
+];
 
-  // Fetch users as soon as token is available
+function Offline() {
+  const connected = useStore((s) => s.connected);
+  const [show, setShow] = useState(false);
   useEffect(() => {
-    if (!token) {
-      setUsers([]);
-      return;
-    }
+    // Ignore the blip while connecting
+    const timer = setTimeout(() => setShow(!connected), connected ? 0 : 2000);
+    return () => clearTimeout(timer);
+  }, [connected]);
+  if (!show || connected) return null;
+  return (
+    <p role="status" className="flex items-center gap-3 px-4 py-3 bg-bar text-sm">
+      <WifiOff className="w-5 h-5 text-dim shrink-0" />
+      <span>Reconnecting…<span className="block text-xs text-dim">Messages you send now go out once you're back.</span></span>
+    </p>
+  );
+}
 
-    const fetchUsers = async () => {
-      try {
-        const res = await fetch(`${API_URL}/api/users`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : [];
-        setUsers(list);
-        try {
-          localStorage.setItem("chirp_cached_users", JSON.stringify(list));
-        } catch {}
-      } catch (err) {
-        console.error("Error fetching users:", err);
-      }
-    };
+function Shell({ onSignOut }) {
+  const me = useMe();
+  const selectedId = useStore((s) => s.selectedId);
+  const chat = useChat(selectedId);
+  const unread = useStore((s) => Object.values(s.chats).filter((c) => !c.archived && !isMuted(c) && (c.unreadCount || c.markedUnread)).length);
+  const newStatus = useStore((s) => s.statuses.some((x) => !x.viewed));
+  const { chirpy } = usePrefs();
+  const [panel, setPanel] = useState("chats");
+  const [side, setSide] = useState(null); // "info" | "search"
 
-    fetchUsers();
-  }, [token, API_URL]);
-
-  // Fetch chats as soon as token and user are available
   useEffect(() => {
-    if (!user || !token) {
-      setChats([]);
-      setSelectedChat(null);
-      return;
-    }
+    document.title = unread ? `(${unread}) Chirp` : "Chirp";
+  }, [unread]);
 
-    const fetchChats = async () => {
-      try {
-        const res = await fetch(`${API_URL}/api/chats`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : [];
-        setChats(list);
-        try {
-          localStorage.setItem("chirp_cached_chats", JSON.stringify(list));
-        } catch {}
-
-        // Auto-select first chat if available and none selected
-        if (list.length > 0 && !selectedChat) {
-          setSelectedChat(list[0]);
-        }
-      } catch (err) {
-        console.error("Error fetching chats:", err);
-      }
-    };
-
-    fetchChats();
-  }, [user, token, API_URL]);
-
-  // Real-time socket event listeners for presence and messaging
-  useEffect(() => {
-    if (!socket || !token) return;
-
-    const handleOnlineUsers = (onlineIds) => {
-      const idSet = new Set((onlineIds || []).map(String));
-      setUsers((prevUsers) =>
-        prevUsers.map((u) => ({
-          ...u,
-          isActive: idSet.has(String(u._id)),
-        }))
-      );
-
-      setChats((prevChats) =>
-        prevChats.map((c) => ({
-          ...c,
-          participants: c.participants?.map((p) => ({
-            ...p,
-            isActive: idSet.has(String(p._id)),
-          })),
-        }))
-      );
-
-      setSelectedChat((prev) => {
-        if (!prev || !prev.participants) return prev;
-        return {
-          ...prev,
-          participants: prev.participants.map((p) => ({
-            ...p,
-            isActive: idSet.has(String(p._id)),
-          })),
-        };
-      });
-    };
-
-    const handlePresenceUpdate = ({ userId, isActive, lastSeen }) => {
-      const uId = String(userId);
-      setUsers((prevUsers) =>
-        prevUsers.map((u) =>
-          String(u._id) === uId ? { ...u, isActive, lastSeen } : u
-        )
-      );
-
-      setChats((prevChats) =>
-        prevChats.map((c) => ({
-          ...c,
-          participants: c.participants?.map((p) =>
-            String(p._id) === uId ? { ...p, isActive, lastSeen } : p
-          ),
-        }))
-      );
-
-      setSelectedChat((prev) => {
-        if (!prev || !prev.participants) return prev;
-        return {
-          ...prev,
-          participants: prev.participants.map((p) =>
-            String(p._id || p) === uId ? { ...(typeof p === "object" ? p : { _id: p }), isActive, lastSeen } : p
-          ),
-        };
-      });
-    };
-
-    const handleNewMessage = (m) => {
-      setChats((prevChats) => {
-        const idx = prevChats.findIndex((c) => c._id === m.chatId);
-
-        if (idx !== -1) {
-          const updatedChat = {
-            ...prevChats[idx],
-            lastMessage: m,
-            updatedAt: m.createdAt,
-          };
-
-          const rest = prevChats.filter((_, i) => i !== idx);
-          return [updatedChat, ...rest];
-        }
-
-        return [
-          {
-            _id: m.chatId,
-            participants: m.participants,
-            lastMessage: m,
-            updatedAt: m.createdAt,
-          },
-          ...prevChats,
-        ];
-      });
-    };
-
-    const handleNewChat = (chat) => {
-      setChats((prev) => {
-        if (prev.some((c) => c._id === chat._id)) return prev;
-        return [chat, ...prev];
-      });
-    };
-
-    socket.on("online_users", handleOnlineUsers);
-    socket.on("presence_update", handlePresenceUpdate);
-    socket.on("new_message", handleNewMessage);
-    socket.on("new_chat", handleNewChat);
-
-    return () => {
-      socket.off("online_users", handleOnlineUsers);
-      socket.off("presence_update", handlePresenceUpdate);
-      socket.off("new_message", handleNewMessage);
-      socket.off("new_chat", handleNewChat);
-    };
-  }, [socket, token]);
-
-  const handleProfileUpdate = () => {
-    setShowProfileEdit(false);
-  };
-
-  // Instant conversation opener
-  const handleSelectUser = async (selectedUser) => {
-    if (!token || !user) {
-      setShowAuth(true);
-      return;
-    }
-
-    // Check if chat already exists locally for instant opening
-    const existing = chats.find((c) => {
-      const ids = c.participants?.map((p) => (typeof p === "string" ? p : p?._id)) || [];
-      if (selectedUser._id === user._id) {
-        return ids.length === 1 && ids[0] === user._id;
-      }
-      return ids.length === 2 && ids.includes(user._id) && ids.includes(selectedUser._id);
-    });
-
-    if (existing) {
-      setSelectedChat(existing);
-      return;
-    }
-
-    // Create temporary optimistic chat for 0ms response
-    const tempId = `temp_${Date.now()}`;
-    const optimisticChat = {
-      _id: tempId,
-      participants: selectedUser._id === user._id ? [user] : [user, selectedUser],
-      lastMessage: null,
-    };
-
-    setSelectedChat(optimisticChat);
-    setChats((prev) => [optimisticChat, ...prev]);
-
-    try {
-      const res = await fetch(`${API_URL}/api/chats`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ userId: selectedUser._id }),
-      });
-
-      if (res.ok) {
-        const realChat = await res.json();
-        setSelectedChat(realChat);
-        setChats((prev) =>
-          prev.map((c) => (c._id === tempId ? realChat : c))
-        );
-      }
-    } catch (error) {
-      console.error("Error selecting user:", error);
-    }
-  };
-
-  const handleLogout = () => {
-    if (user?._id) {
-      setUsers((prevUsers) =>
-        prevUsers.map((u) =>
-          u._id === user._id ? { ...u, isActive: false, lastSeen: new Date() } : u
-        )
-      );
-    }
-
-    try {
-      localStorage.removeItem("chirp_cached_chats");
-      localStorage.removeItem("chirp_cached_users");
-    } catch {}
-
-    disconnect();
-    logout();
-    setSelectedChat(null);
-    setChats([]);
-    setUsers([]);
-    setShowAuth(false);
-  };
-
-  if (loading) return null;
+  const left = {
+    chats: <ChatsPanel onNew={() => setPanel("new")} onArchived={() => setPanel("archived")} />,
+    archived: <ChatsPanel archived onBack={() => setPanel("chats")} />,
+    new: <NewChatPanel onBack={() => setPanel("chats")} />,
+    status: <StatusPanel />,
+    starred: <StarredPanel />,
+    settings: <SettingsPanel onSignOut={onSignOut} />,
+  }[panel];
+  const active = ["new", "archived"].includes(panel) ? "chats" : panel;
+  const toggleSide = (name) => setSide(side === name ? null : name);
 
   return (
-    <div
-      className="h-screen w-screen flex overflow-hidden bg-[#0B141A] text-white"
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {/* SIDEBAR */}
-      <ChatList
-        users={users}
-        chats={chats}
-        selectedChatId={selectedChat?._id}
-        onSelectChat={setSelectedChat}
-        onSelectUser={handleSelectUser}
-        currentUser={user}
-        onRequireAuth={() => setShowAuth(true)}
-        onEditProfile={() => setShowProfileEdit(true)}
-        onLogout={handleLogout}
-        onShowChirpy={showChirpy ? null : () => setShowChirpy(true)}
-      />
+    <div className="h-full flex overflow-hidden">
+      <div className={cn("h-full flex flex-col-reverse md:flex-row w-full md:w-auto shrink-0", chat && "hidden md:flex")}>
+        <nav aria-label="Main" className="flex md:flex-col justify-around md:justify-start gap-1 p-2 bg-bar md:w-16 shrink-0 items-center">
+          {NAV.map(([key, label, Icon]) => (
+            <button key={key} type="button" title={label} aria-label={label} aria-current={active === key ? "page" : undefined} onClick={() => setPanel(key)} className={cn("relative w-11 h-11 rounded-full grid place-items-center text-dim hover:bg-field", active === key && "bg-field text-ink", key === "settings" && "md:mt-auto")}>
+              <Icon className="w-6 h-6" />
+              {key === "chats" && unread > 0 && <span className="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-on-brand text-[11px] font-semibold grid place-items-center">{unread}</span>}
+              {key === "status" && newStatus && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-brand" />}
+            </button>
+          ))}
+          <button type="button" aria-label="My profile" title="My profile" onClick={() => setPanel("settings")} className="hidden md:block mt-1 rounded-full"><Avatar src={me.avatar} name={me.displayName} size={34} /></button>
+        </nav>
+        <div className="flex-1 min-h-0 md:h-full w-full md:w-[340px] lg:w-[380px] flex flex-col bg-panel border-r border-line">
+          <Offline />
+          {left}
+        </div>
+      </div>
 
-      {/* MESSAGING WORKSPACE */}
-      <ChatWindow
-        chat={selectedChat}
-        user={user}
-        users={users}
-        onRequireAuth={() => setShowAuth(true)}
-      />
+      <main className={cn("relative flex-1 min-w-0 h-full", chat ? "flex" : "hidden md:flex")}>
+        {chat ? (
+          <>
+            <ChatWindow key={chat._id} chat={chat} infoOpen={side === "info"} onInfo={() => toggleSide("info")} onSearch={() => toggleSide("search")} />
+            {side === "info" && <InfoPanel key={`info${chat._id}`} chat={chat} onClose={() => setSide(null)} />}
+            {side === "search" && <SearchPanel key={`search${chat._id}`} chat={chat} onClose={() => setSide(null)} />}
+          </>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-bar">
+            <ChirpyBird size={120} />
+            <h2 className="text-2xl mt-6 mb-2">Pick a chat to start chirping</h2>
+            <p className="text-sm text-dim max-w-sm">Choose a conversation on the left, or start a new one.</p>
+          </div>
+        )}
+      </main>
 
-      {showChirpy && (
+      {chirpy && (
         <Chirpy
-          name={user?.displayName?.split(" ")[0]}
-          onHide={() => setShowChirpy(false)}
+          name={me.displayName?.split(" ")[0]}
+          onHide={() => {
+            setPrefs({ chirpy: false });
+            toast("Bring Chirpy back any time in Settings");
+          }}
         />
       )}
-
-      {/* AUTH POPUP MODAL */}
-      {!user && showAuth && (
-        <div
-          className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4"
-          onClick={() => setShowAuth(false)}
-        >
-          <div
-            className="bg-[#111B21] border border-[#222D34] p-6 rounded-lg max-w-xs w-full shadow-2xl flex flex-col items-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <GoogleLoginButton onLoginSuccess={() => setShowAuth(false)} />
-            <button
-              className="mt-4 text-xs text-[#8696A0] hover:text-white py-1 transition cursor-pointer"
-              onClick={() => setShowAuth(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* EDIT PROFILE MODAL */}
-      {user && showProfileEdit && (
-        <div
-          className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4"
-          onClick={() => setShowProfileEdit(false)}
-        >
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm">
-            <ProfileSetup
-              isModal={true}
-              onClose={() => setShowProfileEdit(false)}
-              onProfileUpdate={handleProfileUpdate}
-            />
-          </div>
-        </div>
-      )}
+      <CallOverlay />
     </div>
+  );
+}
+
+export default function App() {
+  const [session, setSession] = useState(readSession);
+  const running = useStore((s) => Boolean(s.me));
+
+  const signIn = useCallback((next) => {
+    localStorage.setItem("token", next.token);
+    localStorage.setItem("user", JSON.stringify(next.user));
+    setSession(next);
+  }, []);
+  const signOut = useCallback(async () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    stopEngine();
+    setSession(null);
+    await forgetDevice();
+  }, []);
+
+  useEffect(() => {
+    loadConfig();
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    startEngine({ ...session, signOut });
+    // Signing in or out in another tab applies here too
+    const onStorage = (e) => e.key === "token" && window.location.reload();
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      stopEngine();
+    };
+  }, [session, signOut]);
+
+  return (
+    <>
+      {!session ? <SignIn onSignIn={signIn} /> : running && <Shell onSignOut={signOut} />}
+      <ConfirmHost />
+      <Toasts />
+    </>
   );
 }

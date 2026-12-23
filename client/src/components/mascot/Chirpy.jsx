@@ -3,6 +3,7 @@ import { EyeOff, Send, Volume2, VolumeX, X } from "lucide-react";
 import ChirpyBird from "./ChirpyBird";
 import { playChirp } from "./chirpSound";
 import { askChirpy, HELP_TOPICS } from "./helpTopics";
+import { getPrefs } from "@/state/preferences";
 
 const SIZE = 72;
 const MARGIN = 12;
@@ -78,7 +79,7 @@ export default function Chirpy({ name, onHide }) {
     setChirping(true);
     clearTimeout(chirpTimer.current);
     chirpTimer.current = setTimeout(() => setChirping(false), 800);
-    if (!muted) playChirp();
+    if (!muted && getPrefs().sounds) playChirp();
   };
 
   const toggle = () => {
@@ -119,7 +120,7 @@ export default function Chirpy({ name, onHide }) {
     right: Math.max(MARGIN, Math.min(position.right, window.innerWidth - 320 - MARGIN)),
     bottom: Math.max(MARGIN, Math.min(position.bottom + SIZE + 10, window.innerHeight - 420 - MARGIN)),
   };
-  const iconButton = "p-1.5 rounded-full text-[#AEBAC1] hover:bg-[#374248] cursor-pointer";
+  const iconButton = "p-1.5 rounded-full text-dim hover:bg-field cursor-pointer";
 
   return (
     <>
@@ -129,12 +130,12 @@ export default function Chirpy({ name, onHide }) {
           aria-label="Chirpy help"
           style={panel}
           onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
-          className="fixed z-40 w-80 max-w-[calc(100vw-24px)] h-[420px] max-h-[calc(100vh-24px)] flex flex-col rounded-xl overflow-hidden bg-[#111B21] border border-[#2A3942] shadow-2xl text-[#E9EDEF] animate-in fade-in zoom-in-95 duration-150"
+          className="fixed z-40 w-80 max-w-[calc(100vw-24px)] h-[420px] max-h-[calc(100vh-24px)] flex flex-col rounded-xl overflow-hidden bg-panel border border-line shadow-2xl text-ink animate-in fade-in zoom-in-95 duration-150"
         >
-          <header className="flex items-center gap-1 px-3 py-2 bg-[#202C33]">
+          <header className="flex items-center gap-1 px-3 py-2 bg-bar">
             <div className="flex-1">
               <h2 className="text-sm font-medium">Chirpy</h2>
-              <p className="text-xs text-[#8696A0]">Your helper bird</p>
+              <p className="text-xs text-dim">Your helper bird</p>
             </div>
             <button type="button" className={iconButton} onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute Chirpy" : "Mute Chirpy"}>
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -150,7 +151,7 @@ export default function Chirpy({ name, onHide }) {
           <div className="flex-1 overflow-y-auto p-3 space-y-2" aria-live="polite">
             {log.map((entry, i) => (
               <div key={i} className={`flex flex-col ${entry.from === "you" ? "items-end" : "items-start"}`}>
-                <p className={`max-w-[85%] px-3 py-2 rounded-lg text-sm wrap-break-word ${entry.from === "you" ? "bg-[#005C4B]" : "bg-[#202C33]"}`}>
+                <p className={`max-w-[85%] px-3 py-2 rounded-lg text-sm wrap-break-word ${entry.from === "you" ? "bg-mine" : "bg-bar"}`}>
                   {entry.text}
                 </p>
                 {entry.suggest && i === log.length - 1 && (
@@ -160,7 +161,7 @@ export default function Chirpy({ name, onHide }) {
                         key={t.id}
                         type="button"
                         onClick={() => ask(t.question)}
-                        className="px-2.5 py-1 text-xs rounded-full border border-[#00A884]/60 text-[#25D9AE] hover:bg-[#00A884]/15 cursor-pointer"
+                        className="px-2.5 py-1 text-xs rounded-full border border-brand/60 text-brand hover:bg-brand/15 cursor-pointer"
                       >
                         {t.question}
                       </button>
@@ -173,7 +174,7 @@ export default function Chirpy({ name, onHide }) {
           </div>
 
           <form
-            className="flex items-center gap-2 p-2 bg-[#202C33]"
+            className="flex items-center gap-2 p-2 bg-bar"
             onSubmit={(e) => {
               e.preventDefault();
               ask(draft);
@@ -186,9 +187,9 @@ export default function Chirpy({ name, onHide }) {
               placeholder="Ask Chirpy"
               aria-label="Ask Chirpy"
               maxLength={200}
-              className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-[#2A3942] text-sm outline-none placeholder:text-[#8696A0]"
+              className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-field text-sm outline-none placeholder:text-dim"
             />
-            <button type="submit" aria-label="Ask" className="p-2 text-[#00A884] cursor-pointer">
+            <button type="submit" aria-label="Ask" className="p-2 text-brand cursor-pointer">
               <Send className="w-5 h-5" />
             </button>
           </form>
@@ -204,7 +205,7 @@ export default function Chirpy({ name, onHide }) {
         onPointerMove={onPointerMove}
         onPointerCancel={() => (drag.current = null)}
         onClick={onClick}
-        className="fixed z-40 touch-none select-none cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#00A884] drop-shadow-lg"
+        className="fixed z-40 touch-none select-none cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-brand drop-shadow-lg"
       >
         <ChirpyBird chirping={chirping} asleep={asleep} size={SIZE} />
       </button>
