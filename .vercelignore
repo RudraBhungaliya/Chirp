@@ -1,0 +1,5 @@
+server/.env
+client/.env
+.kilo
+**/node_modules
+**/dist

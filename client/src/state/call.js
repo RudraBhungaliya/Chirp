@@ -93,15 +93,16 @@ export const attachCalls = (s) => {
       showNotification({ title: nameOf(from), body: `Incoming ${kind === "video" ? "video" : "voice"} call`, tag: callId });
     }
   });
-  s.on("call:accepted", async ({ callId }) => {
+  const onAccepted = async ({ callId }) => {
     const { call } = getState();
-    if (call?.callId !== callId || !call.local) return;
+    if (call?.callId !== callId || !call.local || call.phase !== "outgoing") return;
     stopRinging();
     patch({ phase: "connecting" });
     const signal = createPeer(call.local);
     await pc.setLocalDescription();
     signal({ description: pc.localDescription });
-  });
+  };
+  s.on("call:accepted", onAccepted);
   s.on("call:signal", onSignal);
   s.on("call:ended", ({ callId, outcome }) => {
     const { call } = getState();
@@ -110,11 +111,25 @@ export const attachCalls = (s) => {
     dropCall();
     if (ENDED[outcome] && (mine || outcome === "elsewhere")) toast(ENDED[outcome]);
   });
-  // The server ends the call when either side's socket goes away
-  s.on("disconnect", () => {
-    if (getState().call) {
+  // Audio and video do not pass through the server, so a call outlives a short
+  // disconnect. Afterwards, find out whether anything happened meanwhile.
+  s.on("connect", async () => {
+    const callId = getState().call?.callId;
+    if (!callId) return;
+    let reply;
+    try {
+      reply = await s.timeout(8000).emitWithAck("call:check", { callId });
+    } catch {
+      return; // disconnected again; the next connect asks again
+    }
+    if (getState().call?.callId !== callId) return;
+    if (reply.ok) {
+      if (!reply.answered) return;
+      if (getState().call.phase === "incoming") dropCall(); // answered on another device
+      else onAccepted({ callId });
+    } else if (reply.error !== "Something went wrong") {
       dropCall();
-      toast("The call was disconnected", "error");
+      toast("The call has ended");
     }
   });
 };

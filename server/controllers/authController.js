@@ -19,7 +19,7 @@ const signUp = async (fields) => {
     userName: uniqueUserName(fields.email),
     isProfileComplete: true,
   });
-  broadcastUser(user.toObject());
+  await broadcastUser(user.toObject());
   return user;
 };
 

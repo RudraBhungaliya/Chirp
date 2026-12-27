@@ -4,14 +4,15 @@ import { fileURLToPath } from "url";
 import compression from "compression";
 import cors from "cors";
 import express from "express";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
-import { isDbConnected } from "./config/db.js";
+import { isDbConnected, whenDbReady } from "./config/db.js";
 import env, { corsOrigin } from "./config/env.js";
 import authRoute from "./routes/authRoute.js";
 import chatRoute from "./routes/chatRoute.js";
 import messageRoute from "./routes/messageRoute.js";
 import statusRoute from "./routes/statusRoute.js";
+import uploadRoute from "./routes/uploadRoute.js";
 import userRoute from "./routes/userRoute.js";
 import { errorHandler } from "./utils/http.js";
 
@@ -45,7 +46,7 @@ const contentSecurityPolicy = {
 
 export const createApp = () => {
   const app = express();
-  if (env.isProduction) app.set("trust proxy", 1);
+  if (env.isProduction || process.env.VERCEL) app.set("trust proxy", 1);
 
   app.use(
     helmet({
@@ -58,7 +59,8 @@ export const createApp = () => {
   app.use(compression());
   app.use(cors({ origin: corsOrigin, credentials: true }));
 
-  app.get("/api/health", (req, res) => {
+  app.get("/api/health", async (req, res) => {
+    await whenDbReady();
     const db = isDbConnected();
     res.status(db ? 200 : 503).json({ status: db ? "ok" : "starting", dbConnected: db });
   });
@@ -78,14 +80,15 @@ export const createApp = () => {
   app.use("/api/auth", limiter(60, 15));
   app.use(express.json({ limit: "1mb" }));
 
-  app.use("/api", (req, res, next) => {
-    if (isDbConnected()) return next();
+  app.use("/api", async (req, res, next) => {
+    if (await whenDbReady()) return next();
     res.status(503).json({ msg: "The server is starting, please try again" });
   });
   app.use("/api/auth", authRoute);
   app.use("/api/chats", chatRoute);
   app.use("/api/message", messageRoute);
   app.use("/api/status", statusRoute);
+  app.use("/api/upload", uploadRoute);
   app.use("/api/users", userRoute);
   app.use("/api", (req, res) => res.status(404).json({ msg: "Not found" }));
 

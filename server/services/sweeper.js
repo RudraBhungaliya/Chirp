@@ -1,14 +1,18 @@
 import Message from "../models/Message.js";
 import Status from "../models/Status.js";
 import Chat from "../models/Chat.js";
+import { sweepCalls } from "../realtime/calls.js";
 import { emitToUsers } from "../realtime/hub.js";
+import { reapConnections } from "./connections.js";
 import { releaseFile } from "./media.js";
+import { discardStaleUploads } from "./uploads.js";
+import { updatePresence } from "./users.js";
 
-const INTERVAL_MS = 30_000;
+const INTERVAL_MS = Number(process.env.SWEEP_INTERVAL_MS) || 30_000;
 
 // Removes expired statuses and disappearing messages together with their files.
 // A plain TTL index would leave the uploaded bytes behind for ever.
-export const sweep = async () => {
+const sweepExpired = async () => {
   const expired = { expiresAt: { $lte: new Date() } };
 
   const statuses = await Status.find(expired).select("file").limit(500).lean();
@@ -31,9 +35,16 @@ export const sweep = async () => {
   }
 };
 
+export const sweep = async () => {
+  for (const userId of await reapConnections()) await updatePresence(userId);
+  await sweepCalls();
+  await sweepExpired();
+  await discardStaleUploads();
+};
+
 export const startSweeper = () => {
   let running = false;
-  const timer = setInterval(async () => {
+  const run = async () => {
     if (running) return;
     running = true;
     try {
@@ -43,7 +54,9 @@ export const startSweeper = () => {
     } finally {
       running = false;
     }
-  }, INTERVAL_MS);
+  };
+  run(); // much may have expired while nothing was running
+  const timer = setInterval(run, INTERVAL_MS);
   timer.unref();
   return () => clearInterval(timer);
 };

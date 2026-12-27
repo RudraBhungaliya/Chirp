@@ -1,6 +1,6 @@
 import express from "express";
 import auth from "../middleware/auth.js";
-import { upload } from "../middleware/upload.js";
+import { receiveFile } from "../middleware/upload.js";
 import * as messages from "../controllers/messageController.js";
 
 const router = express.Router();
@@ -17,7 +17,7 @@ router.post("/forward", messages.forwardMessages);
 
 router.get("/:chatId", messages.getMessages);
 router.post("/:chatId", messages.sendMessage);
-router.post("/:chatId/file", messages.canUpload, upload.single("file"), messages.sendFileMessage);
+router.post("/:chatId/file", messages.canUpload, receiveFile, messages.sendFileMessage);
 router.put("/:chatId/read", messages.markChatAsRead);
 router.get("/:chatId/search", messages.searchMessages);
 router.get("/:chatId/media", messages.getChatMedia);

@@ -26,6 +26,8 @@ export const visibleFilter = (chat, userId) => ({
   chatId: chat._id,
   createdAt: { $gt: visibleFrom(chat, userId) },
   deletedFor: { $ne: oid(userId) },
+  // Expired messages are gone at once, even before the sweeper deletes them
+  expiresAt: { $not: { $lte: new Date() } },
 });
 
 export const requireChat = async (chatId, userId) => {
