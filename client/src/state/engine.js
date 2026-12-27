@@ -22,6 +22,9 @@ const SYNC_MARGIN_MS = 60_000; // covers events lost while a drop went unnoticed
 const TYPING_TTL_MS = 5000;
 const TYPING_EVERY_MS = 2500;
 
+// Tells the server that a reconnecting socket is still this tab, e.g. during a call
+const DEVICE_ID = crypto.randomUUID();
+
 const db = localforage.createInstance({ name: "chirp" });
 
 let socket = null;
@@ -120,6 +123,7 @@ const dropChat = (chatId) =>
   });
 
 const dropFromOutbox = (clientId) => {
+  resumes.delete(clientId);
   db.removeItem(outboxKey(clientId)).catch(() => {});
   setState((s) => {
     const { [clientId]: _done, ...progress } = s.progress;
@@ -319,8 +323,10 @@ const dropConfirmed = (m) => {
 
 const connect = (token) => {
   socket = io(SOCKET_URL, {
-    auth: { token },
-    transports: ["websocket", "polling"],
+    path: "/api/socket.io",
+    auth: { token, deviceId: DEVICE_ID },
+    // Long-polling needs every request to reach the same server instance
+    transports: ["websocket"],
     reconnectionDelay: 500,
     reconnectionDelayMax: 5000,
   });
@@ -566,24 +572,25 @@ const patchOutbox = (clientId, patch) =>
   setState((s) => ({ outbox: s.outbox.map((m) => (m.clientId === clientId ? { ...m, ...patch } : m)) }));
 
 const aborts = new Map();
+const resumes = new Map(); // clientId -> how far an interrupted upload got
 const deliver = (item) => {
   const replyTo = item.replyTo?.messageId;
   if (!item.blob) {
     return api("POST", `/message/${item.chatId}`, { content: item.content, clientId: item.clientId, replyTo });
   }
-  const form = new FormData();
   const { name, voice, waveform, width, height, duration } = item.file;
   const fields = {
-    type: item.type, content: item.content, clientId: item.clientId, name, replyTo, voice, width, height, duration,
+    type: item.type, content: item.content, clientId: item.clientId, name, replyTo, width, height, duration,
+    voice: voice && "true",
     waveform: waveform && JSON.stringify(waveform),
   };
-  for (const [key, value] of Object.entries(fields)) if (value) form.append(key, value);
-  form.append("file", item.blob, "upload");
   const abort = new AbortController();
   aborts.set(item.clientId, abort);
   let shown = 0;
-  return upload(`/message/${item.chatId}/file`, form, {
+  if (!resumes.has(item.clientId)) resumes.set(item.clientId, {});
+  return upload(`/message/${item.chatId}/file`, item.blob, fields, {
     signal: abort.signal,
+    resume: resumes.get(item.clientId),
     onProgress: (value) => {
       if (value < 1 && value - shown < 0.02) return;
       shown = value;
@@ -671,12 +678,8 @@ export const setAvatar = (blob) => {
 };
 
 export const postTextStatus = (content, background) => api("POST", "/status", { content, background });
-export const postMediaStatus = (file, content, onProgress) => {
-  const form = new FormData();
-  form.append("content", content);
-  form.append("file", file, file.name);
-  return upload("/status", form, { onProgress });
-};
+export const postMediaStatus = (file, content, onProgress) =>
+  upload("/status", file, { content, name: file.name }, { onProgress });
 export const viewStatus = (status) => {
   if (status.viewed) return;
   api("PUT", `/status/${status._id}/view`).catch(() => {});

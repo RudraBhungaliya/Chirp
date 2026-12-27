@@ -1,24 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { CircleDashed, MessageCircle, Settings, Star, WifiOff } from "lucide-react";
 import SignIn from "./components/auth/SignIn";
-import CallOverlay from "./components/call/CallOverlay";
-import ChatWindow from "./components/chat/ChatWindow";
 import Avatar from "./components/common/Avatar";
 import { ConfirmHost } from "./components/common/confirm";
 import Toasts from "./components/common/Toasts";
-import Chirpy from "./components/mascot/Chirpy";
 import ChirpyBird from "./components/mascot/ChirpyBird";
 import ChatsPanel from "./components/panels/ChatsPanel";
-import InfoPanel from "./components/panels/InfoPanel";
-import NewChatPanel from "./components/panels/NewChatPanel";
-import SearchPanel from "./components/panels/SearchPanel";
-import SettingsPanel from "./components/panels/SettingsPanel";
-import StarredPanel from "./components/panels/StarredPanel";
-import StatusPanel from "./components/status/StatusPanel";
 import { cn } from "./lib/utils";
 import { forgetDevice, loadConfig, startEngine, stopEngine } from "./state/engine";
 import { setPrefs, usePrefs } from "./state/preferences";
 import { isMuted, toast, useChat, useMe, useStore } from "./state/store";
+
+// Loaded after the chat list is on screen; `preload` fetches them while idle,
+// so opening one never waits for the network
+const loaders = [];
+const later = (load) => {
+  loaders.push(load);
+  return lazy(load);
+};
+const preload = () => loaders.forEach((load) => load().catch(() => {}));
+const whenIdle = window.requestIdleCallback || ((fn) => setTimeout(fn, 300));
+
+const CallOverlay = later(() => import("./components/call/CallOverlay"));
+const ChatWindow = later(() => import("./components/chat/ChatWindow"));
+const Chirpy = later(() => import("./components/mascot/Chirpy"));
+const InfoPanel = later(() => import("./components/panels/InfoPanel"));
+const NewChatPanel = later(() => import("./components/panels/NewChatPanel"));
+const SearchPanel = later(() => import("./components/panels/SearchPanel"));
+const SettingsPanel = later(() => import("./components/panels/SettingsPanel"));
+const StarredPanel = later(() => import("./components/panels/StarredPanel"));
+const StatusPanel = later(() => import("./components/status/StatusPanel"));
 
 const readSession = () => {
   try {
@@ -60,6 +71,7 @@ function Shell({ onSignOut }) {
   const chat = useChat(selectedId);
   const unread = useStore((s) => Object.values(s.chats).filter((c) => !c.archived && !isMuted(c) && (c.unreadCount || c.markedUnread)).length);
   const newStatus = useStore((s) => s.statuses.some((x) => !x.viewed));
+  const inCall = useStore((s) => Boolean(s.call));
   const { chirpy } = usePrefs();
   const [panel, setPanel] = useState("chats");
   const [side, setSide] = useState(null); // "info" | "search"
@@ -67,6 +79,10 @@ function Shell({ onSignOut }) {
   useEffect(() => {
     document.title = unread ? `(${unread}) Chirp` : "Chirp";
   }, [unread]);
+
+  useEffect(() => {
+    whenIdle(preload);
+  }, []);
 
   const left = {
     chats: <ChatsPanel onNew={() => setPanel("new")} onArchived={() => setPanel("archived")} />,
@@ -94,17 +110,17 @@ function Shell({ onSignOut }) {
         </nav>
         <div className="flex-1 min-h-0 md:h-full w-full md:w-[340px] lg:w-[380px] flex flex-col bg-panel border-r border-line">
           <Offline />
-          {left}
+          <Suspense fallback={null}>{left}</Suspense>
         </div>
       </div>
 
       <main className={cn("relative flex-1 min-w-0 h-full", chat ? "flex" : "hidden md:flex")}>
         {chat ? (
-          <>
+          <Suspense fallback={<div className="flex-1 bg-app" />}>
             <ChatWindow key={chat._id} chat={chat} infoOpen={side === "info"} onInfo={() => toggleSide("info")} onSearch={() => toggleSide("search")} />
             {side === "info" && <InfoPanel key={`info${chat._id}`} chat={chat} onClose={() => setSide(null)} />}
             {side === "search" && <SearchPanel key={`search${chat._id}`} chat={chat} onClose={() => setSide(null)} />}
-          </>
+          </Suspense>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-bar">
             <ChirpyBird size={120} />
@@ -114,17 +130,19 @@ function Shell({ onSignOut }) {
         )}
       </main>
 
-      {chirpy && (
-        <Chirpy
-          className={chat ? "hidden md:block" : ""}
-          name={me.displayName?.split(" ")[0]}
-          onHide={() => {
-            setPrefs({ chirpy: false });
-            toast("Bring Chirpy back any time in Settings");
-          }}
-        />
-      )}
-      <CallOverlay />
+      <Suspense fallback={null}>
+        {chirpy && (
+          <Chirpy
+            className={chat ? "hidden md:block" : ""}
+            name={me.displayName?.split(" ")[0]}
+            onHide={() => {
+              setPrefs({ chirpy: false });
+              toast("Bring Chirpy back any time in Settings");
+            }}
+          />
+        )}
+        {inCall && <CallOverlay />}
+      </Suspense>
     </div>
   );
 }
