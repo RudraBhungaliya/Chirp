@@ -35,7 +35,8 @@ graph TD
 | Path | Contents |
 | :--- | :--- |
 | `server/services` | Messages, chats, media storage, expiry |
-| `server/realtime` | Socket gateway, presence, call signalling |
+| `server/realtime` | Socket gateway, events between instances, call signalling |
+| `api` | Entry point for Vercel |
 | `server/controllers`, `server/routes` | REST API |
 | `client/src/state` | Store, sync engine, calls, notifications |
 | `client/src/components` | Screens, chat view, Chirpy |
@@ -44,7 +45,8 @@ graph TD
 
 - Traffic is protected by HTTPS when you deploy behind it. Messages are **not** end-to-end encrypted: the server can read them.
 - Media links are signed, so a file can only be opened by someone who was given its link.
-- Presence and call state live in memory, so run a single server process.
+- Presence and calls live in MongoDB. To run several server processes, set `CLUSTER=true`; events then travel between them through a change stream, which needs a replica set (Atlas is one).
+- Files over 4 MB are uploaded in parts, and an interrupted upload continues where it stopped.
 - Calls and voice messages need HTTPS, except on `localhost`.
 - Everyone who signs up appears in the New chat list.
 
@@ -61,6 +63,7 @@ graph TD
 | `GOOGLE_CLIENT_ID` | No | `""` | Google OAuth 2.0 Web Client ID from Google Cloud Console. |
 | `ALLOWED_ORIGINS` | No | `http://localhost:5173,...` | Comma-delimited list of trusted client origins for CORS and Socket.IO. |
 | `MAX_FILE_SIZE_MB` | No | `2048` | Maximum attachment size in megabytes. Files live in MongoDB, so mind your storage plan. |
+| `CLUSTER` | No | `false` | `true` when several server processes share the database. Always on at Vercel. |
 | `ENABLE_DEV_LOGIN` | No | `false` | `true` adds password-less test accounts to the sign-in screen. Ignored in production. |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | No | `""` | TURN relay for calls between networks that block direct connections. |
 
@@ -136,9 +139,22 @@ pnpm dev
 ```
 Open [http://localhost:5173](http://localhost:5173) in your browser.
 
+## Deploying to Vercel
+
+`vercel.json` deploys everything as one project: the client as static files, and the whole server (REST and Socket.IO) as the function in `api/index.js`.
+
+1. **Root Directory**: leave it empty (Settings → Build and Deployment), so that both `client` and `server` are included.
+2. **Environment variables**: `MONGO_URI`, `JWT_SECRET` (`openssl rand -base64 32`), `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID` and `MAX_FILE_SIZE_MB`. `ALLOWED_ORIGINS` and the `VITE_*_URL` variables are not needed, because the client and API share a domain.
+3. **MongoDB Atlas**: allow access from anywhere (`0.0.0.0/0`), as Vercel has no fixed addresses. Use a strong database password.
+4. **Google Cloud Console**: add the site's address to the OAuth client's authorised JavaScript origins.
+
+The function runs in Mumbai (`bom1`); change `regions` in `vercel.json` if your database is elsewhere. Vercel closes each socket after 5 minutes at most. The client reconnects and catches up by itself, and calls carry on.
+
+`vercel dev` does not pass WebSockets on to the function, so use `pnpm dev` for local work.
+
 ## Tests
 
 ```bash
 pnpm test
 ```
-Runs the API and socket tests against a temporary in-memory MongoDB. They never touch the database in `server/.env`.
+Runs the API and socket tests, including two servers sharing one database, against a temporary in-memory MongoDB. They never touch the database in `server/.env`.
