@@ -10,7 +10,7 @@ const sockets = [];
 
 const login = async (name) => {
   const { body } = await anon("POST", "/api/auth/dev-login", { name });
-  const socket = connect(server.url, { auth: { token: body.token }, transports: ["websocket"] });
+  const socket = connect(server.url, { path: "/api/socket.io", auth: { token: body.token }, transports: ["websocket"] });
   sockets.push(socket);
   await new Promise((resolve, reject) => {
     socket.on("connect", resolve);
@@ -59,7 +59,7 @@ after(async () => {
 
 test("requests and sockets without a valid token are rejected", async () => {
   assert.equal((await anon("GET", "/api/chats")).status, 401);
-  const bad = connect(server.url, { auth: { token: "nope" }, reconnection: false });
+  const bad = connect(server.url, { path: "/api/socket.io", auth: { token: "nope" }, reconnection: false });
   const err = await new Promise((resolve) => bad.on("connect_error", resolve));
   assert.equal(err.message, "unauthorized");
 });

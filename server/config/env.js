@@ -25,6 +25,8 @@ const origins = list(process.env.ALLOWED_ORIGINS);
 
 const env = {
   isProduction,
+  // Several instances may run at once, so events must travel through the database
+  cluster: Boolean(process.env.VERCEL) || process.env.CLUSTER === "true",
   port: parseInt(process.env.PORT, 10) || 5001,
   jwtSecret: process.env.JWT_SECRET || "chirp_jwt_secret_dev_key",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",

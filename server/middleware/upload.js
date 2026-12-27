@@ -1,6 +1,7 @@
 import multer from "multer";
 import env from "../config/env.js";
 import { bucket, fileUrl } from "../services/media.js";
+import { finishUpload } from "../services/uploads.js";
 import { oid } from "../utils/http.js";
 
 // Streams straight into GridFS, so file size is not bounded by server memory
@@ -35,10 +36,18 @@ const gridFsStorage = {
   },
 };
 
-export const upload = multer({
+const multipart = multer({
   storage: gridFsStorage,
   limits: { fileSize: env.maxFileSize, files: 1, fieldSize: 1024 * 1024 },
-});
+}).single("file");
+
+// The file arrives either in this request, or in parts beforehand (see
+// services/uploads.js), in which case the body is JSON naming that upload.
+export const receiveFile = async (req, res, next) => {
+  if (!req.is("json")) return multipart(req, res, next);
+  if (req.body?.uploadId) req.file = await finishUpload(req.body.uploadId, req.userId);
+  next();
+};
 
 export const uploadAvatar = multer({
   storage: gridFsStorage,

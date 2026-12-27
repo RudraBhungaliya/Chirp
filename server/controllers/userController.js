@@ -1,4 +1,5 @@
 import User from "../models/User.js";
+import { getOnline } from "../services/connections.js";
 import { releaseFile } from "../services/media.js";
 import { broadcastUser, privateUser, publicUser } from "../services/users.js";
 import { escapeRegex, HttpError, requireId, text } from "../utils/http.js";
@@ -12,7 +13,7 @@ const save = async (userId, update) => {
     runValidators: true,
   }).lean();
   if (!user) throw new HttpError(404, "User not found");
-  broadcastUser(user);
+  await broadcastUser(user);
   return user;
 };
 
@@ -86,17 +87,23 @@ export const searchUsers = async (req, res) => {
   const q = text(req.query.q, 100, "Search");
   if (!q) return res.json([]);
   const pattern = { $regex: escapeRegex(q), $options: "i" };
-  const users = await User.find({
-    _id: { $ne: req.userId },
-    $or: [{ userName: pattern }, { displayName: pattern }],
-  })
-    .select(PUBLIC_FIELDS)
-    .limit(20)
-    .lean();
-  res.json(users.map((u) => publicUser(u, req.userId)));
+  const [users, online] = await Promise.all([
+    User.find({
+      _id: { $ne: req.userId },
+      $or: [{ userName: pattern }, { displayName: pattern }],
+    })
+      .select(PUBLIC_FIELDS)
+      .limit(20)
+      .lean(),
+    getOnline(),
+  ]);
+  res.json(users.map((u) => publicUser(u, req.userId, online)));
 };
 
 export const getAllUsers = async (req, res) => {
-  const users = await User.find({}).select(PUBLIC_FIELDS).sort({ displayName: 1 }).lean();
-  res.json(users.map((u) => publicUser(u, req.userId)));
+  const [users, online] = await Promise.all([
+    User.find({}).select(PUBLIC_FIELDS).sort({ displayName: 1 }).lean(),
+    getOnline(),
+  ]);
+  res.json(users.map((u) => publicUser(u, req.userId, online)));
 };
